@@ -1,0 +1,13 @@
+# Codex CLI 0.172.0. Prefix rules are not a sandbox for arbitrary scripts.
+# Ban whole command families to cover flag order; run approved pushes manually.
+prefix_rule(pattern = [["git", "git.exe"], ["push", "reset", "clean"]], decision = "forbidden", justification = "Objavo in destruktivne Git operacije opravi uporabnik rocno.")
+prefix_rule(pattern = [["rm", "rm.exe", "Remove-Item", "remove-item", "ri", "del", "erase", "rmdir", "rd"]], decision = "forbidden", justification = "Brisanje s temi ukazi je prepovedano; pripravi pregledljiv patch.")
+
+# No allow rules: npm run lint / npm test retain normal sandbox permissions.
+# Broad approval prefixes also cover flags before migrate/compose/deploy.
+prefix_rule(pattern = [["prisma", "prisma.cmd", "npx", "npx.cmd"]], decision = "prompt", justification = "Prisma in npx zahtevata izrecno uporabnikovo odobritev.")
+prefix_rule(pattern = [["docker", "docker.exe", "docker-compose", "docker-compose.exe"]], decision = "prompt", justification = "Docker lahko izvaja migracije in spreminja podatke.")
+prefix_rule(pattern = [["vercel", "vercel.cmd", "render", "render.exe", "netlify", "netlify.cmd", "fly", "fly.exe", "gh", "gh.exe"]], decision = "prompt", justification = "Deploy in operacije zunanjih sistemov zahtevajo odobritev uporabnika.")
+prefix_rule(pattern = [["npm", "npm.cmd"], ["exec", "publish", "unpublish"]], decision = "prompt", justification = "Izvajanje paketov in objava zahtevata odobritev uporabnika.")
+prefix_rule(pattern = [["npm", "npm.cmd"], ["run", "run-script"], ["seed", "set-role", "migrate", "deploy"]], decision = "prompt", justification = "Obcutljive projektne skripte zahtevajo odobritev uporabnika.")
+prefix_rule(pattern = [["node", "node.exe"], ["scripts/seed.js", "scripts/set-role.js", "backend/scripts/seed.js", "backend/scripts/set-role.js"]], decision = "prompt", justification = "Spreminjanje podatkov ali vlog zahteva odobritev uporabnika.")

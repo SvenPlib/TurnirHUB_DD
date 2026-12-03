@@ -1,0 +1,47 @@
+# Codex CLI 0.172.0; active only in a trusted project after restart.
+# Do not combine this profile with sandbox_mode or sandbox_workspace_write.
+approval_policy = "on-request"
+approvals_reviewer = "user"
+default_permissions = "turnirhub"
+
+[windows]
+# Supports deny-read paths; setup may require administrator approval.
+sandbox = "elevated"
+
+[permissions.turnirhub]
+extends = ":workspace"
+
+[permissions.turnirhub.filesystem]
+# Glob matches are snapshotted per sandboxed process, to this bounded depth.
+glob_scan_max_depth = 8
+"~/.ssh" = "deny"
+"~/.aws" = "deny"
+"~/.azure" = "deny"
+"~/.config/gh" = "deny"
+"~/.git-credentials" = "deny"
+
+[permissions.turnirhub.filesystem.":workspace_roots"]
+".env" = "deny"
+"backend/.env" = "deny"
+"frontend/turnirHub/.env" = "deny"
+"**/.env*" = "deny"
+"**/*.env" = "deny"
+"**/*.pem" = "deny"
+"**/*.key" = "deny"
+"**/*.p12" = "deny"
+"**/*.pfx" = "deny"
+"**/id_rsa*" = "deny"
+"**/id_ed25519*" = "deny"
+"**/secrets/**" = "deny"
+"**/credentials*" = "deny"
+"secrets" = "deny"
+"private" = "deny"
+
+[permissions.turnirhub.network]
+# Sandboxed command networking only; does not disable MCP servers/connectors.
+enabled = false
+
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/"
+bearer_token_env_var = "GITHUB_PAT_TOKEN"
+default_tools_approval_mode = "writes"

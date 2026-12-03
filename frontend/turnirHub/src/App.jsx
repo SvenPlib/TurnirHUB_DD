@@ -12,6 +12,7 @@ import MatchPage from './pages/MatchPage'
 import TournamentSchedule from './pages/TournamentSchedule'
 import TournamentForm from './pages/TournamentForm'
 import TournamentRegistrations from './pages/TournamentRegistrations'
+import Tournaments from './pages/Tournaments'
 
 function Navbar() {
   const { user, logout } = useAuth()
@@ -24,6 +25,7 @@ function Navbar() {
       <nav>
         {user ? (
           <>
+            <Link to="/turnirji">Turnirji</Link>
             {user.role !== 'ADMIN' && <Link to="/ekipe">Moje ekipe</Link>}
             {user.role === 'ORGANIZER' && <Link to="/organizator/turniri">Moji turnirji</Link>}
             <span className="muted">{user.displayName}</span>
@@ -48,6 +50,9 @@ export default function App() {
       <Navbar />
       <main>
         <Routes>
+          <Route element={<ProtectedRoute roles={['PLAYER', 'ORGANIZER', 'ADMIN']} />}>
+            <Route path="/turnirji" element={<Tournaments />} />
+          </Route>
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Home />} />
             <Route path="/turnirji/:id/razpored" element={<TournamentSchedule />} />
