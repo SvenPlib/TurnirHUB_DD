@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { exportCalendar } from '../calendarExport'
 
 export default function MyTeams() {
   const navigate = useNavigate()
@@ -9,6 +10,10 @@ export default function MyTeams() {
   const [form, setForm] = useState({ name: '', sport: '' })
   const [fieldErrors, setFieldErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const [exportInfo, setExportInfo] = useState('')
+  const exportInFlight = useRef(false)
 
   useEffect(() => {
     api('/api/teams/mine')
@@ -18,6 +23,23 @@ export default function MyTeams() {
 
   function update(event) {
     setForm({ ...form, [event.target.name]: event.target.value })
+  }
+
+  async function downloadCalendar() {
+    if (exportInFlight.current) return
+    exportInFlight.current = true
+    setExporting(true)
+    setExportError('')
+    setExportInfo('')
+    try {
+      const downloaded = await exportCalendar()
+      if (!downloaded) setExportInfo('Ni tekem z določenim časom za izvoz.')
+    } catch (err) {
+      setExportError(err.message)
+    } finally {
+      exportInFlight.current = false
+      setExporting(false)
+    }
   }
 
   async function submit(event) {
@@ -40,6 +62,12 @@ export default function MyTeams() {
       <div className="page-header">
         <h1>Moje ekipe</h1>
       </div>
+
+      <button type="button" onClick={downloadCalendar} disabled={exporting}>
+        {exporting ? 'Izvažanje ...' : 'Izvozi v koledar'}
+      </button>
+      {exportError && <p className="error" role="alert">{exportError}</p>}
+      {exportInfo && <p className="muted" role="status">{exportInfo}</p>}
 
       {error && <p className="error">{error}</p>}
       {teams === null && !error && <p className="muted">Nalaganje ...</p>}
