@@ -9,8 +9,65 @@ const {
   parseTournamentInput,
   publicTournament,
 } = require('../lib/tournamentRules');
+const {
+  PAGE_SIZE,
+  parseTournamentQuery,
+  buildTournamentWhere,
+  registrationState,
+  tournamentPagination,
+} = require('../lib/tournamentSearch');
 
 const router = express.Router();
+
+// Splošni pregled objavljenih turnirjev (US-08).
+router.get('/', requireAuth, requireRole('PLAYER', 'ORGANIZER', 'ADMIN'), async (req, res, next) => {
+  try {
+    const { filters, page, fields } = parseTournamentQuery(req.query);
+    if (Object.keys(fields).length > 0) {
+      return res.status(400).json({ error: 'Neveljavni parametri iskanja', fields });
+    }
+
+    const now = new Date();
+    const where = buildTournamentWhere(filters, now);
+    const result = await prisma.$transaction(async (tx) => {
+      const total = await tx.tournament.count({ where });
+      const pagination = tournamentPagination(page, total);
+      // Previsoka stran ostane zahtevana; ne računamo potencialno prevelikega odmika.
+      if (page > pagination.totalPages) return { tournaments: [], pagination };
+
+      const tournaments = await tx.tournament.findMany({
+        where,
+        orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        select: {
+          id: true,
+          name: true,
+          sport: true,
+          location: true,
+          startDate: true,
+          status: true,
+          registrationDeadline: true,
+        },
+      });
+      return {
+        tournaments: tournaments.map((t) => ({
+          id: t.id,
+          name: t.name,
+          sport: t.sport,
+          location: t.location,
+          startDate: t.startDate.toISOString().slice(0, 10),
+          status: t.status,
+          registrationState: registrationState(t, now),
+        })),
+        pagination,
+      };
+    }, { isolationLevel: 'RepeatableRead' });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // Naloži turnir iz :id in preveri, da pripada prijavljenemu organizatorju.
 async function loadOwnTournament(req, res, next) {

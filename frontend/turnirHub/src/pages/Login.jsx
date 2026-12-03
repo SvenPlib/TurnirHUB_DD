@@ -13,7 +13,8 @@ export default function Login() {
 
   const redirectTo = location.state?.from?.pathname || '/'
 
-  if (user) {
+  // Po odgovoru 401 je lahko uporabnik v kontekstu še vedno iz pretekle seje.
+  if (user && !location.state?.sessionExpired) {
     return <Navigate to={redirectTo} replace />
   }
 
