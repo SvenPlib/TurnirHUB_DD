@@ -41,3 +41,23 @@ describe('SK1 in P1: vstopna pot ter navigacija (statični izris)', () => {
     expect(html).not.toContain('name="sport"')
   })
 })
+
+describe('US-15: dostop do izvoza na /ekipe (statični izris)', () => {
+  it.each(['PLAYER', 'ORGANIZER'])('%s vidi gumb za izvoz', (role) => {
+    const html = render({ role, displayName: 'Testni uporabnik' }, '/ekipe')
+    expect(html).toContain('<h1>Moje ekipe</h1>')
+    expect(html).toContain('Izvozi v koledar')
+  })
+
+  it('ADMIN nima dostopa do funkcionalnosti', () => {
+    const html = render({ role: 'ADMIN' }, '/ekipe')
+    expect(html).toContain('Dostop zavrnjen')
+    expect(html).not.toContain('Izvozi v koledar')
+  })
+
+  it('neprijavljenemu ne prikaže gumba ali vsebine Moje ekipe', () => {
+    const html = render(null, '/ekipe')
+    expect(html).not.toContain('Izvozi v koledar')
+    expect(html).not.toContain('<h1>Moje ekipe</h1>')
+  })
+})

@@ -2,6 +2,7 @@ const express = require('express');
 const prisma = require('../lib/prisma');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { UUID_RE } = require('../lib/tournamentRules');
+const { generateCalendar } = require('../lib/calendar');
 
 const router = express.Router();
 
@@ -74,6 +75,42 @@ router.get('/mine', async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
   res.json({ teams: teams.map((t) => publicTeam(t, req.user.id)) });
+});
+
+// Tekme vseh trenutnih ekip uporabnika; statična pot mora biti pred /:id.
+router.get('/calendar.ics', async (req, res, next) => {
+  try {
+    const membership = { is: { members: { some: { userId: req.user.id } } } };
+    const matches = await prisma.match.findMany({
+      where: {
+        scheduledAt: { not: null },
+        homeTeamId: { not: null },
+        awayTeamId: { not: null },
+        status: { not: 'CANCELLED' },
+        tournament: { is: { status: { notIn: ['DRAFT', 'CANCELLED'] } } },
+        OR: [{ homeTeam: membership }, { awayTeam: membership }],
+      },
+      select: {
+        id: true,
+        scheduledAt: true,
+        homeTeam: { select: { name: true } },
+        awayTeam: { select: { name: true } },
+        tournament: { select: { location: true } },
+      },
+      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+    });
+
+    res.set('Cache-Control', 'private, no-store');
+    if (matches.length === 0) return res.status(204).end();
+
+    // Najprej sestavimo celotno datoteko; napake ostanejo JSON in ne delni ICS.
+    const calendar = generateCalendar(matches);
+    res.set('Content-Type', 'text/calendar; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="turnirhub-tekme.ics"');
+    return res.status(200).send(calendar);
+  } catch (err) {
+    return next(err);
+  }
 });
 
 // Ustvarjanje ekipe: ustvarjalec postane kapetan in član
