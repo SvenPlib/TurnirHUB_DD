@@ -5,6 +5,9 @@ import globals from 'globals';
 export default [
   {
     ignores: [
+      '.env*',
+      'private/**',
+      'secrets/**',
       'node_modules/**',
       'coverage/**',
       'dist/**'

@@ -231,10 +231,70 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  megalinter:
+    name: megalinter
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 25
+    steps:
+      - name: Checkout PR head and history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/turnirHub/package-lock.json
+      - name: Install analysis dependencies
+        run: |
+          npm ci --ignore-scripts --prefix backend
+          npm ci --ignore-scripts --prefix frontend/turnirHub
+      - name: Check ESLint rules and PR input selection
+        run: node --test scripts/code-analysis/analysis.test.mjs
+      - name: Prepare changed source files and dependency inputs
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/code-analysis/prepare.mjs
+      - name: Check real scanners and filtering in the pinned image
+        run: |
+          docker run --rm --entrypoint /bin/bash \
+            -v "$GITHUB_WORKSPACE:/github/workspace" \
+            -w /github/workspace \
+            oxsecurity/megalinter-javascript:v8.8.0 \
+            -c 'node --test scripts/code-analysis/scanners.test.mjs'
+      - name: Analyze PR with MegaLinter
+        if: always() && !cancelled() && hashFiles('.analysis-work/manifest.json') != ''
+        uses: oxsecurity/megalinter/flavors/javascript@v8.8.0
+        env:
+          MEGALINTER_CONFIG: .megalinter.yml
+          DEFAULT_BRANCH: main
+          VALIDATE_ALL_CODEBASE: false
+          # Activation anchors only. Adapters get actual source targets from the PR manifest.
+          # This also runs every required scanner on documentation-only/deletion-only PRs.
+          MEGALINTER_FILES_TO_LINT: backend/eslint.config.mjs,frontend/turnirHub/eslint.config.js
+      - name: Verify actual scanner coverage and dependency targets
+        if: always() && !cancelled() && hashFiles('.analysis-work/manifest.json') != ''
+        run: node scripts/code-analysis/verify-reports.mjs
+      - name: Upload code analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: megalinter-reports
+          path: megalinter-reports/
+          retention-days: 14
+          if-no-files-found: error
+
   pr-results:
     name: pr-results
     runs-on: ubuntu-latest
-    needs: [lint, build, test, e2e]
+    needs: [lint, build, test, e2e, megalinter]
     if: always() && github.event_name == 'pull_request'
     permissions:
       actions: read
@@ -259,7 +319,7 @@ jobs:
               success: '✅ Uspešno', failure: '❌ Neuspešno',
               cancelled: '⚪ Preklicano', skipped: '➖ Preskočeno',
             };
-            const rows = ['lint', 'build', 'test', 'e2e'].map(name =>
+            const rows = ['lint', 'build', 'test', 'e2e', 'megalinter'].map(name =>
               `| ${name} | ${labels[results[name]?.result] || 'Neznano'} |`);
             const lines = [marker, '### Rezultati CI', '',
               `Commit: \`${context.payload.pull_request.head.sha}\` · poskus ${process.env.GITHUB_RUN_ATTEMPT}`,
@@ -282,6 +342,7 @@ jobs:
                 'playwright-json': 'Playwright JSON poročilo',
                 'backend-coverage': 'Backend pokritost',
                 'frontend-coverage': 'Frontend pokritost',
+                'megalinter-reports': 'Analiza kode: ESLint, JSCPD, Semgrep in Trivy',
               };
               if (results.e2e.result === 'failure') {
                 names['playwright-failure-details'] = 'Videoposnetki, screenshoti in podrobnosti neuspešnih testov';

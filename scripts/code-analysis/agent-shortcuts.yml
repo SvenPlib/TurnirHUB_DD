@@ -1,0 +1,44 @@
+rules:
+  - id: empty-catch
+    languages: [javascript]
+    severity: ERROR
+    message: Handle or rethrow the error; comments alone are not error handling.
+    pattern-either:
+      - pattern: 'try { ... } catch ($ERR) {}'
+      - pattern: 'try { ... } catch {}'
+
+  - id: unfinished-implementation
+    languages: [javascript]
+    severity: ERROR
+    message: Complete the implementation before merging.
+    pattern-either:
+      - pattern-regex: '(?im)(?://|/\*|^\s*\*)[^\n]*\b(TODO|FIXME|HACK|XXX)\b'
+      - patterns:
+          - pattern: throw new Error($MESSAGE)
+          - metavariable-regex:
+              metavariable: $MESSAGE
+              regex: '(?i).*(not implemented|implement me|todo|placeholder).*'
+
+  - id: skipped-test
+    languages: [javascript]
+    severity: ERROR
+    message: Remove skipped tests before merging.
+    patterns:
+      - pattern-either:
+          - pattern: $TEST.skip(...)
+          - pattern: $TEST.skip.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $TEST
+          regex: '^(test|it|describe)$'
+
+  - id: focused-test
+    languages: [javascript]
+    severity: ERROR
+    message: Remove exclusive tests before merging.
+    patterns:
+      - pattern-either:
+          - pattern: $TEST.only(...)
+          - pattern: $TEST.only.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $TEST
+          regex: '^(test|it|describe)$'
