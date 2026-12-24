@@ -1,0 +1,32 @@
+const { randomUUID } = require('node:crypto');
+const { test, expect } = require('../support/fixtures.cjs');
+const { login } = require('../support/login.cjs');
+
+test('US-02: organizator ustvari osnutek lige in ga objavi', async ({ page, testData }) => {
+  const organizer = await testData.createUser({ role: 'ORGANIZER', displayName: 'E2E organizator' });
+  const name = `E2E liga ${randomUUID()}`;
+  const date = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  await login(page, organizer);
+  await page.getByRole('link', { name: 'Moji turnirji', exact: true }).click();
+  await page.getByRole('link', { name: 'Nov turnir', exact: true }).click();
+  await page.getByLabel('Ime turnirja', { exact: true }).fill(name);
+  await page.getByLabel('Šport', { exact: true }).fill('Košarka');
+  await page.getByRole('combobox', { name: 'Format', exact: true }).selectOption('ROUND_ROBIN');
+  await page.getByLabel('Lokacija', { exact: true }).fill('Ljubljana');
+  await page.getByLabel('Datum začetka', { exact: true }).fill(date(30));
+  await page.getByLabel('Rok prijav', { exact: true }).fill(`${date(20)}T12:00`);
+  await page.getByLabel('Največ ekip', { exact: true }).fill('2');
+  await page.getByLabel('Najmanj igralcev v ekipi', { exact: true }).fill('1');
+  await page.getByLabel('Točke za zmago', { exact: true }).fill('3');
+  await page.getByLabel('Točke za remi', { exact: true }).fill('1');
+  await page.getByLabel('Točke za poraz', { exact: true }).fill('0');
+  await page.getByRole('button', { name: 'Shrani', exact: true }).click();
+  const tournament = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(tournament.getByText('Osnutek', { exact: true })).toBeVisible();
+  await expect(tournament).toContainText('Liga (vsak z vsakim)');
+  await tournament.getByRole('button', { name: 'Objavi', exact: true }).click();
+  await expect(tournament.getByText('Prijave odprte', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(tournament.getByText('Prijave odprte', { exact: true })).toBeVisible();
+  await expect(tournament.getByRole('button', { name: 'Objavi', exact: true })).toHaveCount(0);
+});

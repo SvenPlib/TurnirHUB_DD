@@ -1,0 +1,8 @@
+node_modules/
+playwright-report/
+reports/
+test-results/
+.frontend-dist/
+.server-state/
+*.webm
+*.mp4
