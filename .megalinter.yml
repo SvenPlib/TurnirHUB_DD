@@ -1,0 +1,34 @@
+# Explicit wrappers also constrain project-mode linters; VALIDATE_ALL_CODEBASE alone cannot.
+ENABLE_LINTERS:
+  - JAVASCRIPT_ES
+  - JSX_ESLINT
+  - COPYPASTE_JSCPD
+  - REPOSITORY_SEMGREP
+  - REPOSITORY_TRIVY
+VALIDATE_ALL_CODEBASE: false
+APPLY_FIXES: none
+DISABLE_ERRORS: false
+FAIL_IF_MISSING_LINTER_IN_FLAVOR: true
+GITHUB_COMMENT_REPORTER: false
+GITHUB_STATUS_REPORTER: false
+FILEIO_REPORTER: false
+JSON_REPORTER: true
+MARKDOWN_SUMMARY_REPORTER: true
+PRINT_ALL_FILES: true
+FILTER_REGEX_EXCLUDE: '(^|/)(node_modules|generated|dist|coverage|playwright-report|test-results|reports|megalinter-reports|private|secrets)/'
+
+# Use the lockfile-installed ESLint 10, not the image's legacy ESLint 8.
+JAVASCRIPT_ES_CLI_EXECUTABLE: [node, /github/workspace/scripts/code-analysis/run.mjs, js]
+JAVASCRIPT_ES_CLI_LINT_MODE: project
+JAVASCRIPT_ES_CONFIG_FILE: backend/eslint.config.mjs
+JAVASCRIPT_ES_FILE_EXTENSIONS: ['*']
+JSX_ESLINT_CLI_EXECUTABLE: [node, /github/workspace/scripts/code-analysis/run.mjs, jsx]
+JSX_ESLINT_CLI_LINT_MODE: project
+JSX_ESLINT_CONFIG_FILE: frontend/turnirHub/eslint.config.js
+JSX_ESLINT_FILE_EXTENSIONS: ['*']
+COPYPASTE_JSCPD_CLI_EXECUTABLE: [node, /github/workspace/scripts/code-analysis/run.mjs, jscpd]
+COPYPASTE_JSCPD_CONFIG_FILE: LINTER_DEFAULT
+REPOSITORY_SEMGREP_CLI_EXECUTABLE: [node, /github/workspace/scripts/code-analysis/run.mjs, semgrep]
+REPOSITORY_SEMGREP_RULESETS: [p/expressjs, p/react]
+REPOSITORY_TRIVY_CLI_EXECUTABLE: [node, /github/workspace/scripts/code-analysis/run.mjs, trivy]
+REPOSITORY_TRIVY_CONFIG_FILE: LINTER_DEFAULT

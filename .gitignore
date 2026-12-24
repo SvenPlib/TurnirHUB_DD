@@ -53,6 +53,10 @@ web_modules/
 # Optional eslint cache
 .eslintcache
 
+# PR code analysis inputs and reports
+.analysis-work/
+megalinter-reports/
+
 # Optional stylelint cache
 .stylelintcache
 
