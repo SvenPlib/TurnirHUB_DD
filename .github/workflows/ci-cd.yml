@@ -131,10 +131,201 @@ jobs:
           path: frontend/turnirHub/coverage/
           if-no-files-found: error
 
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ./e2e
+    env:
+      E2E_DATABASE_URL: postgresql://e2e:e2e_local_only@127.0.0.1:5440/turnirhub_e2e
+    outputs:
+      counts: ${{ steps.summary.outputs.counts }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e_local_only
+          POSTGRES_DB: turnirhub_e2e
+        ports:
+          - 5440:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d turnirhub_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/turnirHub/package-lock.json
+            e2e/package-lock.json
+      - name: Install backend dependencies
+        working-directory: ./backend
+        run: npm ci
+      - name: Install frontend dependencies
+        working-directory: ./frontend/turnirHub
+        run: npm ci
+      - name: Install E2E dependencies
+        run: npm ci
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Check E2E configuration and database guards
+        run: npm run check
+      - name: Prepare isolated E2E database
+        run: npm run db:prepare
+      - name: Run Playwright tests
+        id: playwright
+        run: npm test
+      - name: Read E2E counts
+        id: summary
+        if: always()
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          try {
+            const { stats } = JSON.parse(fs.readFileSync('reports/results.json', 'utf8'));
+            const values = ['expected', 'unexpected', 'flaky', 'skipped'];
+            if (!values.every(key => Number.isSafeInteger(stats?.[key]) && stats[key] >= 0)) {
+              throw new Error('Invalid E2E counts');
+            }
+            const counts = { passed: stats.expected + stats.flaky, failed: stats.unexpected, skipped: stats.skipped };
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `counts=${JSON.stringify(counts)}\n`);
+          } catch {
+            console.log('E2E counts unavailable; the PR summary will use the job result.');
+          }
+          NODE
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html
+          path: e2e/playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+      - name: Upload Playwright JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-json
+          path: e2e/reports/results.json
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+      - name: Upload failed test videos and screenshots
+        if: always() && steps.playwright.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-details
+          path: e2e/test-results/
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+
+  pr-results:
+    name: pr-results
+    runs-on: ubuntu-latest
+    needs: [lint, build, test, e2e]
+    if: always() && github.event_name == 'pull_request'
+    permissions:
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: pr-results-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # No checkout or execution of PR code with the comment-writing token.
+      - name: Publish or update PR results
+        uses: actions/github-script@v7
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        with:
+          script: |
+            const marker = '<!-- turnirhub-ci-results -->';
+            const { owner, repo } = context.repo;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const results = JSON.parse(process.env.JOB_RESULTS);
+            const labels = {
+              success: '✅ Uspešno', failure: '❌ Neuspešno',
+              cancelled: '⚪ Preklicano', skipped: '➖ Preskočeno',
+            };
+            const rows = ['lint', 'build', 'test', 'e2e'].map(name =>
+              `| ${name} | ${labels[results[name]?.result] || 'Neznano'} |`);
+            const lines = [marker, '### Rezultati CI', '',
+              `Commit: \`${context.payload.pull_request.head.sha}\` · poskus ${process.env.GITHUB_RUN_ATTEMPT}`,
+              '', '| Preverjanje | Rezultat |', '| --- | --- |', ...rows, ''];
+            try {
+              const counts = JSON.parse(results.e2e.outputs.counts);
+              if (!['passed', 'failed', 'skipped'].every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)) {
+                throw new Error('Invalid counts');
+              }
+              lines.push(`E2E: **${counts.passed} uspešnih**, **${counts.failed} neuspešnih**, **${counts.skipped} preskočenih**.`);
+            } catch {
+              lines.push('Število E2E-testov ni na voljo: JSON poročilo manjka ali ni veljavno.');
+            }
+            lines.push('', `[GitHub Actions zagon in artefakti](${runUrl})`);
+            try {
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts,
+                { owner, repo, run_id: context.runId, per_page: 100 });
+              const names = {
+                'playwright-html': 'Playwright HTML poročilo',
+                'playwright-json': 'Playwright JSON poročilo',
+                'backend-coverage': 'Backend pokritost',
+                'frontend-coverage': 'Frontend pokritost',
+              };
+              if (results.e2e.result === 'failure') {
+                names['playwright-failure-details'] = 'Videoposnetki, screenshoti in podrobnosti neuspešnih testov';
+              }
+              for (const [name, title] of Object.entries(names)) {
+                const artifact = artifacts.find(item => item.name === name && !item.expired);
+                if (artifact) lines.push(`- [${title}](${runUrl}/artifacts/${artifact.id})`);
+              }
+              if (results.e2e.result === 'failure' && !artifacts.some(item => item.name === 'playwright-failure-details' && !item.expired)) {
+                lines.push('', 'Artefakt z videoposnetki ni na voljo; napaka je lahko nastala pred izvedbo testov.');
+              }
+            } catch (error) {
+              core.warning(`Seznama artefaktov ni mogoče prebrati (${error.status || 'napaka'}). Uporabi povezavo do zagona.`);
+            }
+            const body = lines.join('\n');
+            await core.summary.addRaw(body).write();
+            // Fork and Dependabot tokens normally cannot write comments.
+            if (process.env.IS_FORK === 'true' || context.actor === 'dependabot[bot]') {
+              core.notice('Komentiranje ni na voljo za ta PR; rezultati so v povzetku joba.');
+              return;
+            }
+            try {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: context.issue.number });
+              if (pr.head.sha !== context.payload.pull_request.head.sha) {
+                core.notice('PR že vsebuje novejši commit; starega rezultata ne objavljamo.');
+                return;
+              }
+              const comments = await github.paginate(github.rest.issues.listComments,
+                { owner, repo, issue_number: context.issue.number, per_page: 100 });
+              const existing = comments.find(comment => comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
+              if (existing) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number: context.issue.number, body });
+              }
+            } catch (error) {
+              if (![403, 404].includes(error.status)) throw error;
+              core.warning(`Komentarja ni mogoče objaviti (${error.status}); rezultati so v povzetku joba.`);
+            }
+
   build-vercel:
     name: build-vercel
     runs-on: ubuntu-latest
-    needs: [lint, build, test]
+    needs: [lint, build, test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production
     env:
@@ -170,7 +361,7 @@ jobs:
   deploy:
     name: deploy
     runs-on: ubuntu-latest
-    needs: [lint, build, test, build-vercel]
+    needs: [lint, build, test, e2e, build-vercel]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment: production
     env:
