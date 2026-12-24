@@ -27,5 +27,11 @@
     "eslint": "^10.15.0",
     "globals": "^17.14.0",
     "prisma": "^6.19.3"
+  },
+  "overrides": {
+    "@prisma/config@6.19.3": {
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.1"
+    }
   }
 }
